@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Eye Status Surveillance | AI Safety System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;500;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        /* Toggle Switch Styles */
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #333; -webkit-transition: .4s; transition: .4s; }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; -webkit-transition: .4s; transition: .4s; }
+        input:checked + .slider { background-color: var(--neon-blue); }
+        input:focus + .slider { box-shadow: 0 0 1px var(--neon-blue); }
+        input:checked + .slider:before { -webkit-transform: translateX(20px); -ms-transform: translateX(20px); transform: translateX(20px); }
+        .slider.round { border-radius: 34px; }
+        .slider.round:before { border-radius: 50%; }
+    </style>
+</head>
+
+<body>
+    <div id="canvas-container"></div>
+
+    <!-- Loading Screen -->
+    <div id="loader">
+        <div class="loader-content">
+            <div class="loader-circle"></div>
+            <div class="loader-text">INITIALIZING SYSTEM...</div>
+            <div id="error-log"
+                style="color: red; font-size: 12px; margin-top: 10px; max-width: 80%; word-wrap: break-word;"></div>
+        </div>
+    </div>
+
+    <!-- Protocol and Dependency Check -->
+    <script>
+        if (window.location.protocol === 'file:') {
+            const msg = "CRITICAL ERROR: Accessing via file:// protocol is not supported.\n\nYou must run the 'start_app.bat' file to start the local server.\n\nBrowsers block camera and AI modules when opening HTML files directly.";
+            alert(msg);
+            document.body.innerHTML = `<div style="color: red; padding: 20px; text-align: center;"><h1>STOP!</h1><p>${msg.replace(/\n/g, '<br>')}</p></div>`;
+            throw new Error("Wrong Protocol");
+        }
+
+        window.addEventListener('load', () => {
+            if (!window.THREE || !window.gsap) {
+                const msg = "Network Error: Failed to load external libraries (Three.js/GSAP).\nPlease check your internet connection.";
+                document.getElementById('error-log').innerText += "\n" + msg;
+                alert(msg);
+            }
+        });
+    </script>
+
+    <!-- Error Handler -->
+    <script>
+        window.onerror = function (msg, url, line, col, error) {
+            const errorLog = document.getElementById('error-log');
+            if (errorLog) {
+                errorLog.innerText += `\nERROR: ${msg}`;
+                // Also show in the main UI if loader is gone
+                const camStatus = document.getElementById('cam-status');
+                if (camStatus) {
+                    camStatus.innerText = "SYSTEM ERROR";
+                    camStatus.style.background = "red";
+                }
+            }
+            return false;
+        };
+        window.onunhandledrejection = function (event) {
+            const errorLog = document.getElementById('error-log');
+            if (errorLog) {
+                errorLog.innerText += `\nPROMISE ERROR: ${event.reason}`;
+            }
+        };
+    </script>
+
+    <!-- HUD Overlay -->
+    <div id="ui-layer">
+        <header>
+            <div class="logo">
+                <span class="icon">👁‍🗨</span>
+                <div class="text">
+                    <h1>EYE-GUARD <span class="version">v2.4.0</span></h1>
+                    <p>INTELLIGENT DRIVER SURVEILLANCE</p>
+                </div>
+            </div>
+            <div class="system-status">
+                <div class="status-item">
+                    <span class="label">AI PROCESSOR</span>
+                    <span class="value active">ONLINE</span>
+                </div>
+                <div class="status-item">
+                    <span class="label">LATENCY</span>
+                    <span class="value" id="latency-val">12ms</span>
+                </div>
+            </div>
+        </header>
+
+        <main>
+            <div class="side-panel left">
+                <div class="panel-block">
+                    <h2>TRACKING CONTROL</h2>
+                    <div class="metric-row" style="flex-direction: column; align-items: flex-start; gap: 10px;">
+                        <span class="metric-label">TAG UPLOAD</span>
+                        <input type="file" id="tag-upload" accept="image/*" style="width: 100%; color: var(--neon-blue); font-size: 12px;">
+                        <div id="tag-preview-container" style="display: none; width: 100%; text-align: center;">
+                             <img id="tag-preview" src="" style="max-width: 100px; max-height: 100px; border: 1px solid var(--neon-blue);">
+                        </div>
+                    </div>
+                    <div class="metric-row">
+                        <span class="metric-label">TAG MODE</span>
+                        <label class="switch" style="position: relative; display: inline-block; width: 40px; height: 20px;">
+                            <input type="checkbox" id="tag-mode-toggle">
+                            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #333; transition: .4s; border-radius: 20px;"></span>
+                        </label>
+                    </div>
+                    <div id="tracking-status" style="font-size: 10px; color: #888; margin-top: 5px;">Waiting for tag...</div>
+                </div>
+
+                <div class="panel-block">
+                    <h2>DRIVER METRICS</h2>
+                    <div class="metric-row">
+                        <span class="metric-label">ATTENTION</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" id="attention-bar" style="width: 85%"></div>
+                        </div>
+                        <span class="metric-value" id="attention-val">85%</span>
+                    </div>
+                    <div class="metric-row">
+                        <span class="metric-label">EYE OPENNESS</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" id="eye-bar" style="width: 92%"></div>
+                        </div>
+                        <span class="metric-value" id="eye-val">92%</span>
+                    </div>
+                    <div class="metric-row">
+                        <span class="metric-label">YAWN COUNT</span>
+                        <span class="metric-value warning" id="yawn-val">0</span>
+                    </div>
+                </div>
+
+                <div class="panel-block">
+                    <h2>SYSTEM LOGS</h2>
+                    <ul id="console-logs">
+                        <li>[20:04:12] Camera initialized</li>
+                        <li>[20:04:13] Model loaded (Lightweight-CNN)</li>
+                        <li>[20:04:14] Tracking active</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="center-focus">
+                <!-- Reticle / Focus overlay -->
+                <svg class="reticle" viewBox="0 0 100 100">
+                    <path d="M10,10 L30,10 M10,10 L10,30" stroke="#00f3ff" fill="none" class="corner" />
+                    <path d="M90,10 L70,10 M90,10 L90,30" stroke="#00f3ff" fill="none" class="corner" />
+                    <path d="M10,90 L30,90 M10,90 L10,70" stroke="#00f3ff" fill="none" class="corner" />
+                    <path d="M90,90 L70,90 M90,90 L90,70" stroke="#00f3ff" fill="none" class="corner" />
+                </svg>
+                <div class="alert-box" id="alert-box">
+                    WARNING: DROWSINESS DETECTED
+                </div>
+            </div>
+
+            <div class="side-panel right">
+                <div class="panel-block live-feed">
+                    <h2>LIVE SENSOR FEED</h2>
+                    <div class="video-container"
+                        style="position: relative; width: 100%; height: 200px; overflow: hidden; background: #000; border: 1px solid var(--neon-blue);">
+                        <video id="webcam" autoplay playsinline
+                            style="width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);"></video>
+                        <canvas id="output_canvas"
+                            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: scaleX(-1);"></canvas>
+                        <div class="scan-line"></div>
+                        <span class="feed-status" id="cam-status">CONNECTING...</span>
+                    </div>
+                </div>
+
+                <div class="panel-block features">
+                    <h2>CORE MODULES</h2>
+                    <div class="feature-list">
+                        <div class="feature-item active" data-feature="cnn">
+                            <span class="f-icon">🧠</span>
+                            <span class="f-name">CNN ANALYSIS</span>
+                        </div>
+                        <div class="feature-item" data-feature="edge">
+                            <span class="f-icon">⚡</span>
+                            <span class="f-name">EDGE DEPLOYMENT</span>
+                        </div>
+                        <div class="feature-item" data-feature="cloud">
+                            <span class="f-icon">☁</span>
+                            <span class="f-name">FLEET SYNC</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <footer>
+            <div class="ticker">
+                <span>SYSTEM INTEGRITY: 99.8%</span>
+                <span> // </span>
+                <span>NETWORKS: SECURE</span>
+                <span> // </span>
+                <span>IEEE SENSOR MAPPED</span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- OpenCV.js -->
+    <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="window.onOpenCvReady && window.onOpenCvReady()" type="text/javascript"></script>
+
+    <!-- Cloud & Global Scripts (UMD) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <!-- MediaPipe (ES Module usage in main.js, but adding type="module" needed for main.js now) -->
+    <!-- We will switch main.js to type="module" to support MediaPipe easy import or use UMD if available. 
+         MediaPipe tasks-vision is best used as module. -->
+    <!-- MediaPipe loaded in main.js via module import -->
+
+    <!-- Application Script -->
+    <script type="module" src="main.js"></script>
+</body>
+
+</html>
